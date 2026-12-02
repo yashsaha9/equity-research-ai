@@ -1,13 +1,50 @@
+import os
 import streamlit as st
 import yfinance as yf
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 
+from company_info import company_profile
+
 st.set_page_config(page_title="Equity Research AI", layout="wide")
+
+api_key = st.sidebar.text_input(
+    "Gemini API key", type="password", value=os.environ.get("GEMINI_API_KEY", "")
+)
 st.title("Equity Research AI")
 
-ticker = st.text_input("NSE ticker (e.g. TCS, RELIANCE, INFY)", "TCS").upper()
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def get_profile(ticker, _info, api_key):
+    return company_profile(_info, api_key)
+
+@st.cache_data
+def load_companies():
+    """Return {'Company Name (SYMBOL)': 'SYMBOL'} sorted A-Z."""
+    if os.path.exists("nifty500.csv"):
+        df = pd.read_csv("nifty500.csv")
+        pairs = zip(df["Company Name"], df["Symbol"])
+        return dict(sorted({f"{n} ({s})": s for n, s in pairs}.items()))
+    # fallback starter list if the CSV isn't there
+    starter = {
+        "Tata Consultancy Services": "TCS", "Infosys": "INFY", "Reliance Industries": "RELIANCE",
+        "HDFC Bank": "HDFCBANK", "ICICI Bank": "ICICIBANK", "State Bank of India": "SBIN",
+        "Bharti Airtel": "BHARTIARTL", "ITC": "ITC", "Larsen & Toubro": "LT",
+        "Hindustan Unilever": "HINDUNILVR", "Kotak Mahindra Bank": "KOTAKBANK",
+        "Axis Bank": "AXISBANK", "Wipro": "WIPRO", "HCL Technologies": "HCLTECH",
+        "Tata Steel": "TATASTEEL", "Maruti Suzuki": "MARUTI", "Sun Pharma": "SUNPHARMA",
+        "Bajaj Finance": "BAJFINANCE", "Asian Paints": "ASIANPAINT", "Titan": "TITAN",
+        "Tech Mahindra": "TECHM", "NTPC": "NTPC", "ONGC": "ONGC",
+    }
+    return dict(sorted({f"{n} ({s})": s for n, s in starter.items()}.items()))
+
+
+companies = load_companies()
+labels = list(companies.keys())
+default = next((i for i, l in enumerate(labels) if l.endswith("(TCS)")), 0)
+choice = st.selectbox("Search company (start typing a name or symbol)", labels, index=default)
+ticker = companies[choice]
 
 
 # ---------- helper functions ----------
@@ -36,8 +73,28 @@ if ticker:
     info, hist, fin = load_data(ticker)
 
     st.subheader(info.get("longName", ticker))
-    with st.expander("Business description"):
-        st.write(info.get("longBusinessSummary", "No description available."))
+    st.markdown("### Company at a glance")
+    location = ", ".join(x for x in [info.get("city"), info.get("country")] if x)
+    st.markdown(f"- **Headquarters:** :blue[{location or 'N/A'}]")
+    st.markdown(f"- **Sector:** :blue[{info.get('sector', 'N/A')}] · "
+                f"**Industry:** :blue[{info.get('industry', 'N/A')}]")
+    if info.get("fullTimeEmployees"):
+        st.markdown(f"- **Employees:** :blue[{info['fullTimeEmployees']:,}]")
+
+    if api_key:
+        try:
+            p = get_profile(ticker, info, api_key)
+            st.markdown(f"- **Founded:** :blue[{p.get('founded', 'Not available')}]")
+            st.markdown(f"- **Listed:** :blue[{p.get('listed', 'Not available')}]")
+            st.markdown("- **Operates in:** " +
+                        (", ".join(f":blue[{c}]" for c in p.get("operates_in", [])) or "Not available"))
+            st.markdown("- **Domains:** " +
+                        (", ".join(f":blue[{d}]" for d in p.get("domains", [])) or "Not available"))
+            st.caption("Founded, listing, countries and domains are AI-generated. Verify before relying on them.")
+        except Exception as e:
+            st.caption(f"Could not generate the profile: {e}")
+    else:
+        st.caption("Add your API key in the sidebar to see founding year, listing, countries and domains.")
 
     # Key numbers
     st.markdown("### Key numbers")
